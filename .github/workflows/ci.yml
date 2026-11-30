@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    # Every supported Python, from the oldest still maintained to the newest
+    name: python (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Set up Python
+        run: uv python install ${{ matrix.python }}
+
+      - name: Install dependencies (uv.lock must be up to date)
+        run: uv sync --locked --python ${{ matrix.python }}
+
+      - name: Format (black)
+        run: uv run --python ${{ matrix.python }} black --check .
+
+      - name: Lint (ruff)
+        run: uv run --python ${{ matrix.python }} ruff check .
+
+      - name: Type check (mypy)
+        run: uv run --python ${{ matrix.python }} mypy src/portwright
+
+      - name: Test (skip browser-execution tests)
+        run: uv run --python ${{ matrix.python }} pytest -q -m "not slow"
+
+  rf-paired:
+    # Runs each case in SeleniumLibrary and, converted, in Browser library:
+    # oldest and newest supported Python
+    name: rf-paired (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.15"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: uv sync --locked --python ${{ matrix.python }} --group rf-browser
+
+      - name: Cache Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ matrix.python }}-${{ hashFiles('uv.lock') }}
+
+      - name: Install Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright
+        run: uv run --python ${{ matrix.python }} --group rf-browser rfbrowser init chromium
+
+      - name: Paired tests
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright
+          PORTWRIGHT_REQUIRE_BROWSERS: "1"
+        run: uv run --python ${{ matrix.python }} --group rf-browser pytest -q --no-cov -m slow --durations=5 tests/rf_probe
+
+  package:
+    # Build the wheel and use it the way a user would: installed into a clean
+    # environment, run outside the source tree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Build
+        run: uv build
+
+      - name: License files and type marker are in the wheel
+        run: |
+          unzip -l dist/*.whl | grep -q 'dist-info/licenses/LICENSE$'
+          unzip -l dist/*.whl | grep -q 'dist-info/licenses/NOTICE$'
+          unzip -l dist/*.whl | grep -q 'portwright/py.typed$'
+
+      - name: Install the wheel into a clean environment
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/smoke"
+          uv pip install --python "$RUNNER_TEMP/smoke" dist/*.whl
+
+      - name: Convert a suite with the installed CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          cp -R "$GITHUB_WORKSPACE/tests/fixtures/multi_file_rf_project" suite
+          "$RUNNER_TEMP/smoke/bin/portwright" version
+          "$RUNNER_TEMP/smoke/bin/portwright" convert suite converted | tee stdout.txt
+          grep -q '^summary: folder$' stdout.txt
+          grep -q '^failed: 0$' stdout.txt
+          grep -Eq '^Library +Browser' converted/resources/common.resource
+
+  js:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/js
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: packages/js/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test (build runs via pretest)
+        run: npm test

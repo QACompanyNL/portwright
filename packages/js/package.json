@@ -1,0 +1,36 @@
+{
+  "name": "portwright-js",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Experimental: deterministic Selenium (JS/TS) to Playwright converter. Part of Migraite, by QA Company.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "portwright-js": "./dist/cli/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli/main.ts",
+    "pretest": "npm run build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "commander": "^12.0.0",
+    "jscodeshift": "^17.3.0"
+  },
+  "devDependencies": {
+    "@types/jscodeshift": "^17.3.0",
+    "@types/node": "^20.14.0",
+    "tsx": "^4.16.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.0.0"
+  }
+}

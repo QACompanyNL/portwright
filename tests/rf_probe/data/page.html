@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head><title>Probe</title></head>
+<body>
+<input id="inp" value="old">
+<input name="byname" value="n">
+<input id="keys" value="abc">
+<input id="box" type="checkbox">
+<input id="off" disabled value="x">
+<textarea id="area">some text</textarea>
+<select id="one"><option value="v1">L1</option><option value="v2">L2</option></select>
+<select id="many" multiple><option value="v1">L1</option><option value="v2">L2</option></select>
+<p id="txt">Hello</p>
+<p id="loose">Two  words
+  here</p>
+<ul><li class="item">first</li><li class="item">second</li></ul>
+<div id="hid" style="display:none">Secret</div>
+<a id="lnk" href="#saveas" onclick="document.title='link'">Save as</a>
+<span onclick="document.title='span'">Save</span>
+<p>Saved ok</p>
+<button name="send" onclick="document.title='sent'">Send it</button>
+<button id="dbl" ondblclick="document.title = event.shiftKey ? 'shift' : 'plain'">Double</button>
+<button id="mod" onclick="document.title = event.shiftKey ? 'shift' : 'plain'">Modify</button>
+<form id="frm" onsubmit="document.title='submitted'; return false"><input name="q"></form>
+<iframe srcdoc="<p>Framed</p>"></iframe>
+<input id="ro" readonly value="r">
+<input type="radio" name="size" value="S" id="small" onclick="document.title='small'">
+<input id="on" type="checkbox" checked>
+<input id="pw" type="password">
+<input id="file" type="file">
+<input id="focusme" onfocus="document.title='focused'">
+</body>
+</html>
