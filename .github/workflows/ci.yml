@@ -65,7 +65,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
 
       - name: Install dependencies
         run: uv sync --locked --python ${{ matrix.python }} --group rf-browser
@@ -122,7 +122,13 @@ jobs:
           grep -Eq '^Library +Browser' converted/resources/common.resource
 
   js:
+    # Every Node LTS still maintained
+    name: js (node ${{ matrix.node }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24"]
     defaults:
       run:
         working-directory: packages/js
@@ -132,7 +138,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: packages/js/package-lock.json
 
