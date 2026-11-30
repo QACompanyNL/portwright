@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # Minor and patch updates together; each major version gets its own PR
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /packages/js
+    schedule:
+      interval: weekly
+    groups:
+      js:
+        patterns: ["*"]
+        update-types: [minor, patch]
