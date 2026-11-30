@@ -2,7 +2,7 @@
   "name": "portwright-js",
   "version": "0.1.0",
   "private": true,
-  "description": "Experimental: deterministic Selenium (JS/TS) to Playwright converter. Part of Migraite, by QA Company.",
+  "description": "Part of Migraite by QA Company: converts Selenium (JS/TS) tests to Playwright. Experimental.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {

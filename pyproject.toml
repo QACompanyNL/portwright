@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "portwright"
 dynamic = ["version"]
-description = "Deterministic Selenium to Playwright converter for Python and Robot Framework tests. Part of Migraite, by QA Company."
+description = "Part of Migraite by QA Company: converts Selenium tests to Playwright, for Robot Framework and Python."
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

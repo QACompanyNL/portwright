@@ -1,8 +1,8 @@
 """
-Portwright: Selenium to Playwright Migration Tool
+Portwright: Selenium to Playwright converter.
 
-Deterministic converter from Selenium (Python, Robot Framework) to Playwright
-that preserves comments, formatting and code structure. Part of Migraite, by QA Company.
+Part of Migraite by QA Company. Converts Selenium tests (Robot Framework,
+Python) to Playwright, preserving comments, formatting and code structure.
 """
 
 __version__ = "0.2.0-alpha"
