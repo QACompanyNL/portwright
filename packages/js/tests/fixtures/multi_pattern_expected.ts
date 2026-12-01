@@ -3,7 +3,7 @@ import { Key } from "selenium-webdriver";
 
 async function run() {
   const browser = await chromium.launch();
-  // TODO: [portwright] portwright converted this to Playwright's library-mode API. If you're using the Playwright test runner, @playwright/test fixtures (browser/page as test args) are a cleaner fit — deferred to a future pass.
+  // TODO: [portwright] portwright converted this to Playwright's library-mode API (chromium.launch()). Only a Mocha or Jest beforeEach that does nothing but set up the browser is moved onto @playwright/test fixtures; this setup is not one. With the Playwright test runner, use the page fixture instead.
   const page = await browser.newPage();
   const driver = page;
   await page.goto("https://example.com");

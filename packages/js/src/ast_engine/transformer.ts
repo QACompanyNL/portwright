@@ -62,9 +62,12 @@ export interface TransformResult {
   unconvertedPatterns: UnconvertedPattern[];
 }
 
+// Only left where the fixture lift (mochaFixtures.ts) did not apply: it deletes
+// a pure browser-setup beforeEach, and this comment with it
 const BROWSER_INIT_TODO =
-  "portwright converted this to Playwright's library-mode API. If you're using the Playwright " +
-  "test runner, @playwright/test fixtures (browser/page as test args) are a cleaner fit — deferred to a future pass.";
+  "portwright converted this to Playwright's library-mode API (chromium.launch()). Only a Mocha or " +
+  "Jest beforeEach that does nothing but set up the browser is moved onto @playwright/test fixtures; " +
+  "this setup is not one. With the Playwright test runner, use the page fixture instead.";
 
 export function transform(sourceText: string): TransformResult {
   const j = jscodeshift.withParser("ts");
