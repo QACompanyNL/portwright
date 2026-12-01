@@ -66,6 +66,7 @@ Non-obvious conversion rules:
 - `Keys.*` passed to `send_keys()` → `.press("Key")` (mapping in `key_mappings.py`); plain-text `send_keys()` still → `.fill()`
 - `execute_script()` → `page.evaluate()`; `switch_to.frame/window/parent_frame`, `switch_to.alert.*`, cookie methods, `execute_async_script`, `ActionChains(...).perform()`, `current_window_handle`/`window_handles`, `get_window_size`/`fullscreen_window` all get a `# TODO:` with guidance (mirrors RF's `UNSUPPORTED_KEYWORDS` guidance-note approach) rather than being silently dropped
 - Browser init expands to 3 statements via `FlattenSentinel` in `statement_visitor.py`
+- Selenium options (`browser_options.py`): the object (`Options()`, `webdriver.ChromeOptions()`, …) and every statement configuring it, under any name, are removed; the settings are listed in one `browser_options` TODO on the next browser setup (or on a helper's `return o`, or as a stdout-only pattern if neither exists). An `options=` expression the converter cannot see into is flagged the same way
 - Quote style: if selector contains `'` wrap in `"`, otherwise `'`
 - `self.driver` vs `driver` tracked via `_get_page_reference()` helper in `call_visitor`
 

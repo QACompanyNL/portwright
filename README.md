@@ -219,7 +219,9 @@ approximately. Portwright also:
 - All eight `By` strategies.
 - Element methods and properties: `send_keys`, `click`, `text`, `get_attribute`, `is_displayed`, and others.
 - Navigation and page properties.
-- Browser setup and teardown, including `with webdriver.Chrome() as driver:`.
+- Browser setup and teardown, including `with webdriver.Chrome() as driver:`. Selenium browser options
+  (`add_argument`, `headless`, preferences) are removed, and the setup gets a TODO listing them: Playwright takes
+  them as `launch()` / `new_context()` arguments.
 - `WebDriverWait` with the common expected conditions.
 - `Select` single-selection, `Keys.*` → `press()`, `execute_script` → `evaluate()`.
 - Selenium exception names.

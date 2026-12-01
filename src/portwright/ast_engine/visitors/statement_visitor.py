@@ -6,13 +6,26 @@ that contain calls we want to eliminate, and leave_Assign for transforming
 assignment targets.
 """
 
+from collections.abc import Sequence
+
 import libcst as cst
 
 from ...reporting.models import UnconvertedPattern
+from ..browser_options import (
+    GUIDANCE as OPTIONS_GUIDANCE,
+)
+from ..browser_options import (
+    code_of,
+    dropped_snippet,
+    is_browser_constructor,
+    is_options_constructor,
+    options_argument,
+)
 from ..cleanup_mappings import (
     should_remove_function_call,
     should_remove_method_call,
 )
+from ..element_tracking import dotted_name
 
 # Guidance messages for unsupported patterns — mirrors RF UNSUPPORTED_KEYWORDS
 _SWITCH_TO_GUIDANCE: dict[str, str | None] = {
@@ -96,6 +109,10 @@ class StatementVisitor:
         self.unconverted_patterns: list[UnconvertedPattern] = (
             unconverted_patterns if unconverted_patterns is not None else []
         )
+        #: Names holding a Selenium options object; set per file by the transformer
+        self.options_names: set[str] = set()
+        #: Option settings removed since the last browser setup, for its TODO
+        self.dropped_options: list[str] = []
         # Set when a `driver`/`self.driver` binding was renamed to
         # `page`/`self.page` by a browser-init split or `with ... as driver`
         # rename — lets ResidueDetectorVisitor tell "driver passed as a
@@ -117,12 +134,38 @@ class StatementVisitor:
         Check if this simple statement line should be removed entirely, annotated,
         or split into multiple statements.
         """
+        # Selenium options: the object and its configuration go, but what they
+        # set is listed in a TODO on the browser setup, never dropped silently
+        for stmt in original_node.body:
+            if self._is_options_statement(stmt):
+                self.conversion_stats["cleanups_applied"] += 1
+                return cst.RemovalSentinel.REMOVE
+        options_todo = self._options_todo(original_node.body)
+        # `return o` from a helper that built the options: nothing to return in
+        # Playwright, so the line stays and says why
+        for stmt in original_node.body:
+            if (
+                isinstance(stmt, cst.Return)
+                and stmt.value is not None
+                and self._is_options_name(stmt.value)
+                and self.dropped_options
+            ):
+                todo = self._consume_options_todo(None)
+                comment = cst.EmptyLine(indent=True, comment=cst.Comment(todo))
+                return updated_node.with_changes(
+                    leading_lines=[*updated_node.leading_lines, comment]
+                )
+
         # Check if this is a browser initialization that should be split
         for stmt in updated_node.body:
             if isinstance(stmt, cst.Assign):
                 split_statements = self._try_split_browser_init(stmt)
                 if split_statements is not None:
+                    if options_todo is not None:
+                        return self._with_leading_todo(split_statements, options_todo)
                     return split_statements
+        if options_todo is not None:
+            self.pending_todos.append(options_todo)
 
         # Check for all unsupported patterns — add TODO and keep
         for stmt in original_node.body:
@@ -193,6 +236,18 @@ class StatementVisitor:
         `as driver` binding must be renamed to `as page` to match, or the body
         would reference an undefined name.
         """
+        for original_item in original_node.items:
+            call = original_item.item
+            if is_browser_constructor(call):
+                assert isinstance(call, cst.Call)
+                todo = self.options_todo_for(call)
+                if todo is not None:
+                    updated_node = updated_node.with_changes(
+                        leading_lines=[
+                            *updated_node.leading_lines,
+                            cst.EmptyLine(indent=True, comment=cst.Comment(todo)),
+                        ]
+                    )
         new_items = []
         changed = False
         for item in updated_node.items:
@@ -362,6 +417,88 @@ class StatementVisitor:
         if isinstance(expr, cst.Attribute):
             return self._call_chain_roots_at(expr.value, name)
         return False
+
+    def _is_options_name(self, node: cst.BaseExpression) -> bool:
+        name = dotted_name(node)
+        if name is None:
+            return False
+        # `chrome_options` and the like, even when built outside this file
+        return name in self.options_names or name.split(".")[-1].endswith("_options")
+
+    def _is_options_statement(self, stmt: cst.BaseSmallStatement) -> bool:
+        """`o = Options()` (removed), or a statement that configures `o` (removed
+        and recorded for the browser setup's TODO)."""
+        if isinstance(stmt, cst.Assign | cst.AnnAssign):
+            value = stmt.value
+            if value is not None and is_options_constructor(value):
+                return True
+            targets = (
+                [t.target for t in stmt.targets]
+                if isinstance(stmt, cst.Assign)
+                else [stmt.target]
+            )
+            if any(
+                isinstance(t, cst.Attribute) and self._is_options_name(t.value)
+                for t in targets
+            ):
+                self.dropped_options.append(code_of(stmt))
+                return True
+            return False
+        if (
+            isinstance(stmt, cst.Expr)
+            and isinstance(stmt.value, cst.Call)
+            and isinstance(stmt.value.func, cst.Attribute)
+            and self._is_options_name(stmt.value.func.value)
+        ):
+            self.dropped_options.append(code_of(stmt))
+            return True
+        return False
+
+    def _options_todo(self, body: Sequence[cst.BaseSmallStatement]) -> str | None:
+        """The TODO for a browser setup that drops options, if this is one."""
+        for stmt in body:
+            value = stmt.value if isinstance(stmt, cst.Assign | cst.Expr) else None
+            if value is not None and is_browser_constructor(value):
+                assert isinstance(value, cst.Call)
+                return self.options_todo_for(value)
+        return None
+
+    def options_todo_for(self, call: cst.Call) -> str | None:
+        """Consume the recorded settings into one TODO and pattern, if any were
+        dropped or the call passes options the converter cannot see into."""
+        argument = options_argument(call)
+        if not self.dropped_options and argument is None:
+            return None
+        return self._consume_options_todo(code_of(argument.value) if argument else None)
+
+    def _consume_options_todo(self, argument: str | None) -> str:
+        """One TODO and pattern for the settings dropped so far (or the argument)."""
+        snippet = dropped_snippet(self.dropped_options, argument)
+        self.dropped_options.clear()
+        self.unconverted_patterns.append(
+            UnconvertedPattern(
+                pattern_type="browser_options",
+                code_snippet=snippet,
+                suggested_fix=OPTIONS_GUIDANCE,
+            )
+        )
+        return (
+            f"# TODO: [portwright] Browser options not carried over: {snippet} — "
+            f"{OPTIONS_GUIDANCE}"
+        )
+
+    @staticmethod
+    def _with_leading_todo(
+        split: cst.FlattenSentinel[cst.BaseStatement], todo: str
+    ) -> cst.FlattenSentinel[cst.BaseStatement]:
+        statements = list(split.nodes)
+        first = statements[0]
+        comment = cst.EmptyLine(indent=True, comment=cst.Comment(todo))
+        if isinstance(first, cst.SimpleStatementLine):
+            statements[0] = first.with_changes(
+                leading_lines=[*first.leading_lines, comment]
+            )
+        return cst.FlattenSentinel(statements)
 
     def _annotate_with_todo(
         self, node: cst.SimpleStatementLine, todo_msg: str
@@ -572,10 +709,6 @@ class StatementVisitor:
                 func_name = f"{obj_name}.{method_name}"
 
                 if should_remove_function_call(func_name):
-                    return True
-
-                # Remove chrome_options.add_argument() and similar
-                if obj_name.endswith("_options") and method_name == "add_argument":
                     return True
 
             # Check for self.driver.method() or driver.method() pattern

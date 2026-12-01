@@ -9,6 +9,8 @@ import libcst as cst
 from libcst.metadata import MetadataWrapper
 
 from ..reporting.models import UnconvertedPattern
+from .browser_options import GUIDANCE as OPTIONS_GUIDANCE
+from .browser_options import collect_options_names, dropped_snippet
 from .element_tracking import collect_element_bindings
 from .import_mappings import PLAYWRIGHT_IMPORTS_TO_ADD
 from .visitors import (
@@ -92,9 +94,24 @@ class SeleniumToPlaywrightTransformer(cst.CSTTransformer):
         source_tree = cst.parse_module(source_code)
         # Which names hold elements, from the original Selenium code
         self.attribute_visitor.element_bindings = collect_element_bindings(source_tree)
+        self.statement_visitor.options_names = collect_options_names(source_tree)
+        self.statement_visitor.dropped_options.clear()
 
         # Apply main transformations (by applying each visitor)
         converted_tree = source_tree.visit(self)
+
+        # Option settings removed with no browser setup in this file to carry
+        # them: still reported, never dropped silently
+        leftover = self.statement_visitor.dropped_options
+        if leftover:
+            self._unconverted_patterns.append(
+                UnconvertedPattern(
+                    pattern_type="browser_options",
+                    code_snippet=dropped_snippet(leftover, None),
+                    suggested_fix=OPTIONS_GUIDANCE,
+                )
+            )
+            leftover.clear()
 
         # Apply post-processing: wrap properties in method calls where needed
         # Use MetadataWrapper to provide parent node information

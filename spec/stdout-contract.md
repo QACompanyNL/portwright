@@ -170,6 +170,7 @@ unconverted: <int>
 | `rf_manual_review` | RF | the original keyword call, verbatim | verify the converted keyword against the page (mapping marked `requires_manual_review`) |
 | `unsupported_pattern` | Python | synthesized short code descriptor (e.g. `switch_to.frame()`) | specific guidance |
 | `selenium_residue` | Python, JS | Python: the flagged pattern's shape or reason; JS: the flagged code | generic "convert manually" (catch-all) |
+| `browser_options` | Python | the option settings removed with the browser setup, `; `-separated (or `options=<expression>` when they are built elsewhere) | Playwright takes them as `launch()` / `new_context()` arguments: add the ones the tests need |
 | `select_property` | Python | `Select(...).<attr>` | specific guidance |
 | `select_deselect` | Python | `Select(...).<method>(...)` | specific guidance |
 | `webdriverwait_condition` | Python | `EC.<condition>(...)` | specific guidance |
@@ -191,7 +192,7 @@ Three families exist by design, and a consumer should treat them
 differently:
 - **Specific** (`unsupported_keyword`, `rf_unsupported_argument`, `rf_unsupported_locator`, `unsupported_pattern`,
   `select_property`, `select_deselect`, `webdriverwait_condition`,
-  `execute_script`, and every JS type except `selenium_residue`) — the engine recognizes exactly what construct this
+  `execute_script`, `browser_options`, and every JS type except `selenium_residue`) — the engine recognizes exactly what construct this
   is and `fix` names a concrete replacement.
 - **Catch-all** (`selenium_residue`, `rf_selenium_residue`) — the final
   residue-detector pass; the engine only knows "this still looks like
