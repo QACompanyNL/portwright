@@ -74,6 +74,10 @@ def _get_page_reference_for_attribute(node: cst.Attribute) -> cst.BaseExpression
     return cst.Name("page")
 
 
+#: Longest receiver text quoted in an element_property_receiver TODO
+_MAX_RECEIVER_TEXT = 60
+
+
 class AttributeVisitor:
     """
     Visitor methods for handling attribute access transformations.
@@ -217,7 +221,11 @@ class AttributeVisitor:
         self, node: cst.Attribute, attr_name: str, playwright_property: str
     ) -> None:
         """Converted, but the receiver may not be an element: say so, never silently."""
-        receiver = cst.Module(body=[]).code_for_node(node.value)
+        # One line, however the receiver is written: the TODO is a comment line
+        # and the snippet a single stdout line
+        receiver = " ".join(cst.Module(body=[]).code_for_node(node.value).split())
+        if len(receiver) > _MAX_RECEIVER_TEXT:
+            receiver = receiver[: _MAX_RECEIVER_TEXT - 1] + "…"
         snippet = f"{receiver}.{attr_name}"
         fix = (
             f"Converted to {receiver}.{playwright_property}() as a Selenium element "

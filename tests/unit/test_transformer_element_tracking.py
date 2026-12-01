@@ -135,3 +135,21 @@ def test_one_pattern_per_flagged_access_on_stdout_shape() -> None:
     ]
     assert len(patterns) == 2
     assert all(p.suggested_fix and p.suggested_fix != p.code_snippet for p in patterns)
+
+
+def test_a_receiver_written_over_several_lines_is_quoted_on_one_line() -> None:
+    """The TODO is one comment line and the snippet one stdout line: a receiver
+    spanning lines once made the whole file fail to convert."""
+    body = 'print(helper(\n    "a",\n    "b",\n).text)\n'
+    out, flagged = _convert(body)
+    assert flagged == ['helper( "a", "b", ).text']
+    assert '# TODO: [portwright] helper( "a", "b", ).text — Converted to' in out
+    assert ").inner_text())" in out
+
+
+def test_a_long_receiver_is_shortened_in_the_todo() -> None:
+    body = "print(" + "a" * 100 + "().text)\n"
+    _, flagged = _convert(body)
+    assert len(flagged) == 1
+    assert flagged[0].endswith("….text")
+    assert "\n" not in flagged[0]
