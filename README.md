@@ -18,12 +18,13 @@ the original.
 
 ## Status
 
-Portwright is alpha. Expect rough edges, and review the output before you rely on it.
+Portwright is at version 0.x: its output and options may still change between releases. Review the converted
+tests before you rely on them.
 
 | Source | Target | State |
 |---|---|---|
 | Robot Framework + SeleniumLibrary | Robot Framework + Browser library | Most mature. Every mapping is checked against SeleniumLibrary's source and run side by side in a real browser ([review](docs/rf-mapping-review.md)) |
-| Python + Selenium | Playwright for Python (sync API) | Alpha. Common WebDriver usage converts; see [known limitations](#known-limitations) |
+| Python + Selenium | Playwright for Python (sync API) | Common WebDriver usage converts; less validated on real suites than Robot Framework. See [known limitations](#known-limitations) |
 | JS/TS + `selenium-webdriver` | Playwright for JS/TS | **Experimental**: separate package, built from source, known gaps |
 
 ## Install
