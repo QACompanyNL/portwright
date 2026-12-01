@@ -284,7 +284,7 @@ def version() -> None:
     print(f"portwright {__version__}")
 
 
-@app.command("analyze-deps")
+@app.command("analyze-deps", hidden=True)
 def analyze_deps(
     input_path: Path = typer.Argument(
         ..., help="Robot Framework file to analyze (.robot, .resource)"

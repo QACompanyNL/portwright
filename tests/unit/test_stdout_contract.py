@@ -34,7 +34,6 @@ KNOWN_PATTERN_TYPES = {
     "rf_strict_mode_risk",
     "rf_element_state_depth",
     "rf_unnecessary_sleep",
-    "rf_redundant_wait",
     "rf_ajax_race",
     "rf_option_click",
     "rf_iframe_scope",

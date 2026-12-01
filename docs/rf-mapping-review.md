@@ -1,10 +1,23 @@
-# Robot Framework mapping review
+# Robot Framework keyword mapping
 
-Every SeleniumLibrary keyword the converter maps, checked against SeleniumLibrary 6.9.0's source and run against
-Browser library 21.1.0 where it checks something. "Paired" names the cases in `tests/rf_probe/test_paired.py`: the same
-steps run in both libraries, and the converted one must give the same verdict (`+` passes, `-` fails in SeleniumLibrary).
-Arguments are bound before mapping (`arguments.py`), and locators follow SeleniumLibrary's own matching
-(`locator_converter.py`); neither is repeated per row.
+Every SeleniumLibrary keyword Portwright converts, what it becomes in Browser library, and how that was checked:
+against SeleniumLibrary 6.9.0's source, and by running the original and the converted step in Browser library
+21.1.0. The keywords it does not convert are [listed at the end](#not-converted).
+
+Arguments are bound as Robot Framework binds them before a keyword is mapped, and locators are matched as
+SeleniumLibrary matches them (see the [README](../README.md#what-converts)). Neither is repeated per row.
+
+How to read the tables:
+
+- **Paired** names the cases in `tests/rf_probe/test_paired.py`. Each runs the same steps in SeleniumLibrary and,
+  converted, in Browser library against the same page, and the two must give the same verdict. The sign is the
+  verdict in SeleniumLibrary: `+` a case that passes, `-` one that fails, `±` both.
+- **not a check**: the keyword acts or reads but asserts nothing, so there is no verdict to compare.
+- **not run**: no paired case yet. **unit tests**: covered by the converter's unit tests only.
+- **open**: that form of the keyword (an argument, a value) is not converted. The call is commented out with a TODO
+  and reported, as for an unsupported keyword.
+- **marked for manual review**: converted, with a `TODO: Manually verify` comment and an `rf_manual_review`
+  entry, because the result depends on the page or script.
 
 ## Differences kept on purpose
 
@@ -75,15 +88,7 @@ Arguments are bound before mapping (`arguments.py`), and locators follow Seleniu
 | Drag And Drop | `Drag And Drop`, both locators converted | not run |
 | Drag And Drop By Offset | `Drag And Drop Relative To` | not run |
 | Scroll Element Into View | `Scroll To Element` | not a check |
-| Execute JavaScript | `Evaluate JavaScript`, marked for manual review | open (`rf_manual_review`) |
-
-### Converted since the first review (PR 4b)
-
-Chosen by use in the suites available (names only): `Input Password` first by far, then checkbox checks, window size
-and location waits.
-
-| SeleniumLibrary | Browser library | Paired |
-|---|---|---|
+| Execute JavaScript | `Evaluate JavaScript`, marked for manual review | not run |
 | Input Password | `Fill Secret    $name` / `%NAME` for a variable (Browser does not log it); a literal: `Fill Text`; a composed value or `clear=False`: open | `+ password`, `+ password variable` |
 | Checkbox Should Be Selected / Not Be Selected | `Get Checkbox State    ==    checked` / `unchecked` | `± checkbox selected`, `± checkbox not selected` |
 | Radio Button Should Be Set To | `Get Property` of the group's checked radio `value    ==` (none checked fails) | `± radio set to` |
@@ -95,28 +100,52 @@ and location waits.
 | Get Selected List Label / Value | the same, failing when none is selected, then its first item when assigned (two calls) | `+ selected label`, `- selected label none` |
 | Choose File | `Upload File By Selector` | `+ choose file` |
 | Set Focus To Element | `Focus` | `+ focus` |
-| Set Window Size | `Set Viewport Size`, marked for manual review (SeleniumLibrary sets the outer window size unless `inner=True`) | open (`rf_manual_review`) |
+| Set Window Size | `Set Viewport Size`, marked for manual review (SeleniumLibrary sets the outer window size unless `inner=True`) | not run |
 
-Still unsupported among those seen in use: `Get WebElements` (returns Selenium objects) and `Set Selenium Speed` (no
-Browser equivalent).
+`Open Browser` becomes `New Browser` and `New Page`. `Select Frame` and `Unselect Frame` are not converted to
+keywords: the frame becomes a `>>>` prefix on every locator in its scope.
 
-`Switch Browser` is no longer mapped: Browser library's browser ids are not SeleniumLibrary's index or alias, so it is
-reported as unsupported, like `Open Browser`'s `alias`.
+## Not converted
 
-## Acceptance: Juice Shop
+These keywords have no faithful Browser library equivalent. Each call is commented out with a TODO that names the
+Browser keyword to use where there is one, and is reported as `unsupported_keyword`.
 
-A SeleniumLibrary suite for OWASP Juice Shop was migrated twice by a coding agent: once with portwright `main`, once
-with these changes. Its suite runs against a real application, so each fix made
-by hand is evidence of what the converter got wrong.
+| Area | Keywords | Browser library instead |
+|---|---|---|
+| Alerts | Alert Should Be Present, Alert Should Not Be Present, Handle Alert, Input Text Into Alert | `Handle Future Dialogs`, set up before the alert opens |
+| Windows and tabs | Switch Window, Close Window, Get Window Handles, Get Window Identifiers, Get Window Names, Get Window Titles | `Switch Page`, `Close Page`, `Get Page Ids` |
+| Window size and position | Maximize Browser Window, Minimize Browser Window, Get Window Size, Get Window Position, Set Window Position | `Set Viewport Size`, `Get Viewport Size` |
+| Browsers and sessions | Switch Browser, Create Webdriver, Get Browser Aliases, Get Browser Ids, Get Session Id | `Switch Browser` with the id `New Browser` returns (not SeleniumLibrary's index or alias) |
+| Cookies | Add Cookie, Get Cookie, Get Cookies, Delete Cookie, Delete All Cookies | Browser library's cookie keywords |
+| Timeouts and speed | Set Selenium Speed, Set Selenium Timeout, Set Selenium Implicit Wait, Set Browser Implicit Wait, Set Selenium Page Load Timeout, Get Selenium Speed, Get Selenium Timeout, Get Selenium Implicit Wait, Get Selenium Page Load Timeout | `Set Browser Timeout`; Browser has no speed setting |
+| Waits | Wait For Condition, Wait For Expected Condition | rewrite by hand |
+| JavaScript | Execute Async Javascript, Execute Javascript (written with a lower-case `s`) | `Evaluate JavaScript` |
+| Mouse | Mouse Down, Mouse Up, Mouse Down On Image, Mouse Down On Link, Mouse Out, Open Context Menu, Click Element At Coordinates, Simulate Event | `Hover`, then `Mouse Button` |
+| Frames | Current Frame Should Contain, Current Frame Should Not Contain, Frame Should Contain, Drag And Drop Across Frames | locators with a `>>>` frame prefix |
+| Presence of an element type | Page Should Contain / Not Contain Button, Link, Image, Checkbox, Radio Button, Textfield, List | `Get Element Count` on a selector for that element type |
+| Element state and geometry | Element Should Be Focused, Element Attribute Value Should Be, Get Element Size, Get Horizontal Position, Get Vertical Position, Get CSS Property Value, Get Dom Attribute, Get Property | `Get Element States`, `Get Attribute`/`Get Property`, `Get BoundingBox`, `Get Style` |
+| Lists | Select All From List, Unselect From List By Label / Value / Index, Unselect All From List, Get List Items, List Should Have No Selections | rewrite by hand |
+| Tables | Get Table Cell, Table Should Contain, Table Cell Should Contain, Table Column / Footer / Header / Row Should Contain | rewrite by hand |
+| Page source and logging | Get Source, Log Source, Log Location, Log Title, Get All Links, Get Locations | `Get Page Source`, `Get Url`, `Get Title` with `Log` |
+| Elements as Selenium objects | Get WebElement, Get WebElements, Assign Id To Element, Cover Element | rewrite by hand |
+| Library configuration | Add Location Strategy, Remove Location Strategy, Register Keyword To Run On Failure, Set Screenshot Directory, Get Action Chain Delay, Set Action Chain Delay | Browser's own settings; `Take Screenshot` takes a file name |
+| Other | Print Page As Pdf | Browser library's PDF keyword |
 
-Reconverted with the final version and compared with the first run's hand-fixed result, every fix is one of:
+`Get Property` and `Get Dom Attribute` are SeleniumLibrary keywords; use Browser's `Get Property` or
+`Get Attribute`, which take a Browser selector.
 
-| Fix in the first run | Now |
+## Real-world validation: Juice Shop
+
+A SeleniumLibrary suite for OWASP Juice Shop, which runs against the real application, was converted by a coding
+agent, fixed by hand until it passed, and run in both libraries. Each hand fix shows something the converter got
+wrong, so the fixes were turned into converter changes and the suite was converted again:
+
+| Hand fix | Now |
 |---|---|
-| `id:`/`css:` values in variables (5 files), `headless=false`, `Close Browser` without `ALL`, no click before `Press Keys`, exact-text waits, readonly ignored | converted (often more faithfully than the hand fix: page text as SeleniumLibrary searches it, readonly counted) |
-| Cookies and viewport in `New Context` | open: `Add Cookie` is unsupported, `Set Window Size` is marked for review |
-| `>> nth=0` on a locator matching every product | accepted difference (strict mode), fails loudly |
-| A wait for the captcha before reading it | timing of the application, fails loudly; the original passes without it because SeleniumLibrary is slower |
+| `id:`/`css:` values in variables (5 files), `headless=false`, `Close Browser` without `ALL`, no click before `Press Keys`, exact-text waits, readonly ignored | converted, often more faithfully than the hand fix (page text searched as SeleniumLibrary does, readonly counted) |
+| Cookies and viewport in `New Context` | still open: `Add Cookie` is unsupported, `Set Window Size` is marked for review |
+| `>> nth=0` on a locator matching every product | accepted difference (strict mode): fails loudly |
+| A wait for the captcha before reading it | application timing: fails loudly. The original passes without it because SeleniumLibrary is slower |
 
-The second run found no unmarked converter error, needed edits in 4 files instead of 8, and gave the same runtime parity (11
-`parity`, 1 known failure, 0 regressions).
+The new conversion had no error that the converter did not mark, needed hand edits in 4 files instead of 8, and
+gave the same results in both libraries (11 tests the same, 1 known failure, no regressions).

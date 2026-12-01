@@ -1,120 +1,149 @@
-# Portwright architecture and engine notes
+# Portwright architecture
 
-For contributors. Users start at the [README](../README.md); the stdout format is in
-[`spec/stdout-contract.md`](../spec/stdout-contract.md), and every Robot Framework mapping is reviewed in
+For contributors. Users start at the [README](../README.md). The stdout format is specified in
+[`spec/stdout-contract.md`](../spec/stdout-contract.md), and every Robot Framework mapping is listed in
 [`rf-mapping-review.md`](rf-mapping-review.md).
 
 ## Design
 
-### Design Philosophy
+Portwright converts one file at a time, by rule, with no LLM. Each engine parses the source into a syntax tree,
+rewrites what it can convert faithfully, and marks everything else with a TODO comment and an entry in stdout and
+the migration report. A last pass in every engine flags any Selenium reference that no rule handled, rather than passing it
+through.
 
-`portwright` is a **deterministic converter**, per file or per folder, not an end-to-end migration orchestrator. It converts what it can convert faithfully, marks everything else with a `# TODO: [portwright]` comment, and prints machine-parseable stdout. A person or a coding agent then works through the TODOs and the append-only `migration_report.md`.
+`pipeline/converter.py` picks the engine by extension: `.robot` and `.resource` go to the Robot Framework engine,
+everything else to the Python engine. It returns the converted code, the unconverted patterns and the conversion
+count. A folder run (`cli/main.py`) calls it once per file. The JS/TS engine is a separate npm package with its
+own CLI.
 
-The tool never calls LLMs. It produces machine-parseable stdout so the agent can decide what to do next.
-
-### Three-Pass Transformation (Python)
-
-1. **Pass 1: Main Transformation** — All visitors run (imports, calls, attributes, statements)
-2. **Pass 2: Property Wrapping** — Wraps properties that need method calls (`title()`, `content()`)
-3. **Pass 3: Teardown Generation** — Adds cleanup code to teardown methods
-
-### Project Structure
+## Layout
 
 ```
-portwright/
-├── src/portwright/
-│   ├── cli/
-│   │   └── main.py              # CLI entrypoint; machine-parseable stdout
-│   ├── ast_engine/              # Python AST transformer (LibCST, 3-pass)
-│   │   ├── transformer.py       # Main orchestrator
-│   │   ├── import_mappings.py   # Import conversion rules; Selenium exception name mappings
-│   │   ├── locator_mappings.py  # Locator conversion rules
-│   │   ├── cleanup_mappings.py  # Cleanup rules
-│   │   ├── key_mappings.py      # Selenium Keys.* → Playwright key name mappings
-│   │   ├── wait_condition_mappings.py  # expected_conditions → locator/wait conversion
-│   │   └── visitors/            # AST transformation visitors
-│   │       ├── import_visitor.py
-│   │       ├── call_visitor.py
-│   │       ├── attribute_visitor.py
-│   │       ├── statement_visitor.py
-│   │       ├── property_call_visitor.py
-│   │       ├── exception_name_visitor.py
-│   │       ├── teardown_visitor.py
-│   │       └── residue_detector_visitor.py  # Final catch-all: flags Selenium residue no other pass caught
-│   ├── rf_engine/               # Robot Framework transformer
-│   │   ├── transformer.py       # RF AST transformer
-│   │   ├── keyword_mappings.py  # Keyword mappings
-│   │   ├── locator_converter.py # Locator strategies
-│   │   ├── dependency_analyzer.py  # RF file dependency graph builder
-│   │   ├── unsupported.py       # Unsupported keyword handling
-│   │   ├── prefix_utils.py      # Shared library-prefix stripping
-│   │   └── residue_detector.py  # Final catch-all: flags SL keywords no other pass caught
-│   ├── pipeline/                # Single-file conversion pipeline
-│   │   └── converter.py         # Orchestrates AST transformation
-│   ├── reporting/               # Report generation
-│   │   ├── models.py            # UnconvertedPattern dataclass
-│   │   └── report_writer.py     # Append-only markdown report writer
-│   └── utils/                   # (empty placeholder package)
-├── tests/
-│   ├── unit/                    # Unit tests
-│   │   ├── test_transformer*.py
-│   │   └── test_rf_*.py
-│   ├── fixtures/                # Input/expected output pairs
-│   └── output/                  # Integration test artifacts
-├── packages/js/                 # portwright-js — separate npm package, JS/TS engine (not yet published)
-│   ├── src/
-│   │   ├── cli/main.ts           # Commander CLI; same stdout contract
-│   │   ├── ast_engine/           # jscodeshift (babel AST), fixed function pipeline
-│   │   │   ├── transformer.ts    # Main orchestrator — see CLAUDE.md for the exact pass list
-│   │   │   ├── astHelpers.ts     # isDriverReference, quote handling, TODO-comment attachment
-│   │   │   ├── driverTracking.ts # Generalized WebDriver-reference recognition
-│   │   │   ├── residueDetector.ts # Final catch-all pass
-│   │   │   └── *MethodMappings.ts / *Mappings.ts  # Locator/element/driver/key/import/TODO mapping tables
-│   │   ├── pipeline/converter.ts
-│   │   └── reporting/            # TypeScript mirror of the Python stdout/report-writer contract
-│   ├── tests/
-│   ├── package.json
-│   └── tsconfig.json
-├── AGENTS.md                    # Development guidelines
-└── CLAUDE.md                    # Guidance for Claude Code
+src/portwright/
+├── cli/main.py                  # Typer CLI: file and folder runs, stdout
+├── pipeline/converter.py        # Picks the engine, returns ConversionResult
+├── reporting/                   # UnconvertedPattern, append-only markdown report
+├── ast_engine/                  # Python engine (LibCST)
+│   ├── transformer.py           # Runs the passes
+│   ├── element_tracking.py      # Which names hold a WebElement
+│   ├── *_mappings.py            # Imports, locators, keys, waits, statements to remove
+│   └── visitors/                # One visitor per concern, plus the residue detector
+└── rf_engine/                   # Robot Framework engine (robot.api)
+    ├── transformer.py           # Main pass
+    ├── keyword_mappings.py      # Mapped and unsupported keywords
+    ├── keyword_names.py         # Which SeleniumLibrary keyword a name means
+    ├── arguments.py             # Binds arguments as Robot Framework does
+    ├── locator_converter.py     # SeleniumLibrary locator → Browser selector
+    ├── locator_flow.py          # Locators defined away from the call
+    ├── variable_resolver.py     # Variable values, across imported resources
+    ├── dependency_analyzer.py   # Resource and variable file imports
+    ├── frame_scope.py           # Select Frame scopes
+    ├── nested_calls.py          # Calls inside Run Keyword …
+    ├── advisory_detector.py     # Flags valid output that may behave differently
+    └── residue_detector.py      # Flags SeleniumLibrary calls no rule handled
+tests/
+├── unit/                        # Engine, CLI and stdout-contract tests
+├── fixtures/                    # Input and expected-output pairs (not collected by pytest)
+└── rf_probe/                    # Robot Framework mappings run in both libraries (slow)
+packages/js/                     # portwright-js: JS/TS engine (jscodeshift), own package and tests
 ```
+
+## Python engine
+
+Three passes over a LibCST tree:
+
+1. **Main pass.** Import, call, attribute and statement visitors run together. Browser setup becomes three
+   statements (start Playwright, launch, new page). `driver.quit()`, `implicitly_wait()`, `time.sleep()` and
+   `switch_to.default_content()` are removed.
+2. **Properties to calls.** Page properties that are methods in Playwright gain `()` (`title`, `content`).
+3. **Teardown.** Cleanup is appended to `tearDown`, `teardown_method`, `cleanup` or `tear_down`.
+
+A residue pass then flags what survived: star-unpacked `find_element(*locator)`, a plain `import selenium…`, a
+`By.` reference.
+
+Rules worth knowing:
+
+- Element properties (`.text`, `.size`, `.location`) become calls. This is silent only on names
+  `element_tracking.py` knows hold an element (from `find_element(s)`, an element wait, a list index, a loop or
+  comprehension variable). Any other receiver is converted and flagged `element_property_receiver`.
+- `get_attribute("value")` becomes `input_value()`.
+- `WebDriverWait(...).until(EC.x(...))` becomes a locator or `wait_for()` for the conditions in
+  `wait_condition_mappings.py`. Other conditions get a TODO and stay as written.
+- Selenium exception names become `TimeoutError`/`Error` wherever they are used, not only in the import.
+- `with webdriver.Chrome() as driver:` binds `page` instead.
+- Frames, windows, alerts, cookies, `ActionChains`, async scripts and window handles and sizes get a TODO with
+  guidance.
 
 ## Robot Framework engine
 
-Keyword names are matched as Robot Framework does (case, spaces, underscores, import alias), in every block (`IF`, `FOR`, `WHILE`, `TRY`, `GROUP`) and inside `Run Keyword …` / `Run Keywords`. A final pass (`rf_engine/residue_detector.py`) flags every SeleniumLibrary call that was not processed. `[Setup]`/`[Teardown]` and the settings-table `Suite/Test Setup/Teardown` fixtures are converted (name, locator, argument transforms), except a keyword without an equivalent and `Open Browser`, which are flagged; `[Template]` is always flagged, since its arguments live in the test body's data rows. An inline `IF` becomes a block.
+Passes, in order: variable collection, frame-scope analysis, the main transform, the advisory detector, the residue
+detector.
 
-Every mapping is reviewed against SeleniumLibrary's source in [docs/rf-mapping-review.md](rf-mapping-review.md), with a browser test that runs the original and the converted step side by side, and the differences kept on purpose.
-
-Arguments are read as Robot Framework binds them, positional or `name=value`. A call with an argument the conversion cannot carry over (`ignore_case`, `Open Browser` options or a browser not known before the run, a `Library    SeleniumLibrary` import option other than `timeout` and a disabled `run_on_failure`, a `@{list}` standing for several arguments) is commented out and reported as `rf_unsupported_argument`; it is never converted without that argument.
-
-Locators are matched as SeleniumLibrary matches them: a locator without a strategy finds an element by id or name (and for `Click Link`, `Click Button`, `Click Image` and form keywords also by the attributes SeleniumLibrary checks for that element type); `link:`/`partial link:` match links only, case-sensitively. A strategy with no Browser equivalent (`jquery`, `dom`, a custom strategy) or a ` >> ` chain is commented out and reported as `rf_unsupported_locator`. `--default-prefix` overrides the default match.
-
-A locator written away from the call (a variable, list or dictionary item, an argument default, a literal passed to the suite's own keyword) is rewritten where it is written when everything that reads it uses it as a locator. With `--project-root <suite folder>` uses in every file of the suite count; otherwise only the converted file's own. A value that looks like a SeleniumLibrary locator but is also used as text, or whose use is not known, is left as written and reported as `rf_unsupported_locator` where it is defined.
+- **Keyword names** are matched as Robot Framework does (case, spaces, underscores, import alias, suite keywords
+  first), in every block, in setups and teardowns, and inside `Run Keyword …` / `Run Keywords`. A nested call that
+  cannot stay one call is kept and flagged. `[Template]` is always flagged, since its arguments live in the data
+  rows.
+- **Arguments** are bound first, positional or `name=value`, against SeleniumLibrary's signatures. A mapping lists
+  the arguments it carries over. Any other argument that is not its default, or a `@{list}` that may stand for
+  several arguments, comments the call out as `rf_unsupported_argument`. The same applies to `Open Browser` and to
+  `Library    SeleniumLibrary` import options.
+- **Locators** follow SeleniumLibrary's `ElementFinder`: one strategy table, `strategy:value` and `strategy=value`
+  alike, and `//` or `(//` is XPath. A locator without a strategy becomes SeleniumLibrary's default match (id or
+  name, plus element-type attributes for links, buttons, images and form fields). `dom`, `jquery`, `sizzle`, an
+  unknown strategy and a ` >> ` chain are commented out as `rf_unsupported_locator`.
+- **Variables** take their strategy from their value, not their name. Values are read from the file, from imported
+  resources and from `Set Variable`, following chains of variables. A variable whose value is unknown is emitted
+  without a prefix rather than with a guessed one.
+- **Locators written away from the call** (a variable, list or dictionary item, an argument default, a literal
+  passed to a suite keyword) are rewritten where they are written when every use is a locator use. With
+  `--project-root`, uses in every file of the suite count. A value that looks like a locator but is also used as
+  text, or whose use is unknown, stays as written and is reported.
+- **Frames.** Browser selectors do not pierce iframes, so `Select Frame` becomes a `>>>` prefix on every locator in
+  its scope, nested frames composing left to right, reset at each test or keyword. This is a separate pre-pass
+  because the main transform visits a block's body before the statements that precede it.
+- **Advisories** annotate output that is valid but may behave differently: strict mode on generic locators, a read
+  right after an AJAX action, `attached` vs `visible`, fixed sleeps, clicking an `<option>`, a variable whose name
+  says `css` while its value is XPath. They never rewrite.
 
 ## JS/TS engine (experimental)
 
-### v1 scope: in-place API conversion
+`packages/js/src/ast_engine/transformer.ts` runs a fixed sequence of functions over one jscodeshift tree (babel
+parser):
 
-v1 converts locators, element/driver methods, browser init/teardown, `Select` dropdowns, recognized `Key.*` constants, and `driver.wait(until.elementLocated/elementsLocated(...))` waits — all **in place**, targeting Playwright's plain library-mode API (`chromium.launch()`/`page.goto(...)`). It deliberately does **not** restructure the surrounding test framework into `@playwright/test` fixtures (`beforeEach`/`it()` → `test({ page })`) on its own — see "v2: `@playwright/test` fixture lift" below for the pass that does. Any runner not covered by that pass (Cucumber, or v1 conversion alone) leaves the surrounding test framework completely intact.
+1. Browser setup: `new Builder().forBrowser(x).build()` becomes `chromium.launch()` and `browser.newPage()`.
+   `driver.quit()`/`close()` are removed.
+2. Locators: `By.<strategy>('literal')` in `findElement(s)` becomes `page.locator(...)`.
+3. Waits: `driver.wait(until.elementLocated(...))` becomes a plain locator. Other `until.*` conditions get a TODO.
+4. Element methods (`sendKeys` → `fill`, `getText` → `innerText`, …), then inline
+   `new Select(x).selectByX(...)` → `selectOption(...)`.
+5. Driver methods to page methods.
+6. Imports: unused `selenium-webdriver` specifiers are dropped and the Playwright import is added.
+7. Fixtures (`mochaFixtures.ts`): see below.
+8. TODOs for constructs with no conversion: frames and windows, cookies, unknown `Key.*`, wait conditions,
+   `executeScript`, `Select` deselect and option queries, actions, window handles and sizes, a `Builder()` chain
+   that configures more than the browser.
+9. Residue detector: flags any `findElement(s)` or `By.` reference left over, one TODO per statement.
 
-### JS/TS (selenium-webdriver → Playwright, v1)
+**Fixtures.** In a Mocha or Jest suite (a top-level `describe` in a file where browser setup was converted), the
+suite moves onto `@playwright/test`: `describe` → `test.describe`, `it`/`test` gain `{ page }` when they use it,
+and a `beforeEach`/`afterEach` that holds only browser setup or teardown is deleted. A hook that mixes in other
+setup, and `before`/`beforeAll`/`after`/`afterAll` (suite-level, while Playwright's `page` is per test), are kept
+and flagged `fixture_conversion`. Other runners, such as Cucumber, keep library-mode code.
 
-- **100% locator strategy coverage** (8/8, same strategies as Python: id, name, className, tagName, css, xpath, linkText, partialLinkText)
-- **Real conversions**: element methods (`sendKeys`→`fill`, `click`, `getText`→`innerText`, `getAttribute("value")`→`inputValue()`, `isDisplayed`→`isVisible`, etc.), driver navigation/properties, browser init/teardown, `Select(...).selectByValue/selectByVisibleText/selectByIndex/deselectAll` (inline `new Select(x).selectByX(...)` shape only), recognized `Key.*` constants → `.press(...)`, and `driver.wait(until.elementLocated/elementsLocated(...))` → a bare locator (Playwright auto-waits)
-- **TODO + guidance otherwise**: `switchTo` (frame/window/alert), cookie management, `ActionChains`/`.perform()`, window handles/size, `Select` deselect variants and option enumeration, unrecognized wait conditions, an overly-configured `Builder()` chain
-- **Generalized driver-reference recognition** (`driverTracking.ts`) — goes beyond a literal `this.driver`/inline-binding check to also recognize explicitly `: WebDriver`-typed variables/properties/getters, a getter named `getDriver()` by convention (matching how it's normally inherited from Selenium's own `WebElement`), static/singleton property chains (`Foo.instance.driver`), and single-level assignment provenance — this is what makes real-world Page Object Model code (not just single-script demos) actually get recognized
-- **Residue detector safety net**, mirroring Python/RF's: flags any `findElement`/`findElements` call or `By.<strategy>` reference left over after every other pass, instead of letting it pass through silently
-- **v1 scope note**: v1 itself (the passes above) outputs Playwright's library-mode API (`chromium.launch()`), not `@playwright/test` fixtures. See "v2: `@playwright/test` fixture lift" below for the pass that restructures onto fixtures.
-- Validated against two real-world corpora (`vscode-extension-tester`, `selenium-cucumber-js`) across two rounds; less validation history than Python/RF, which have gone through several rounds each
+**Driver references** (`driverTracking.ts`) are recognised by `: WebDriver` annotations on variables, parameters,
+properties and getters; by a `getDriver()` call; by a property of that name on any receiver
+(`Foo.instance.driver`); and by one level of assignment from one of these. A bare identifier receiver is rewritten
+to `page`. Any other receiver (`this.driver`, `this.getDriver()`) keeps its text and only the method changes,
+since `page` may not be in scope in a page object.
 
-### v2: `@playwright/test` fixture lift (`ast_engine/mochaFixtures.ts`)
+Known gaps that are not flagged yet are listed in the README.
 
-Runs after v1's in-place conversion and restructures a **Mocha or Jest** suite onto `@playwright/test` fixtures — `describe` → `test.describe`, a `beforeEach`/`afterEach` hook that's *pure* browser init/teardown is deleted outright (the `page`/`browser` fixture replaces it), and `it(...)`/`test(...)` gains a `{ page }` parameter. Also drops the now-unused `playwright` launch import, unused `let driver;` declarations, and ensures `test` is imported from `@playwright/test` (merging into an existing import from that package if present). Mocha and Jest share the same relevant global names (`describe`, `it`/`test`, `beforeEach`, `afterEach`), so no framework-detection branch is needed — one name-classification table covers both. Gated on browser-init having actually fired in the file and a bare top-level `describe(...)` call existing, so it's a no-op on non-Selenium files and on Cucumber (which stays explicitly out of scope — step definitions have no per-scenario callback to wrap, a structurally different problem).
+## Tests
 
-Two hook shapes are **never auto-deleted**, and are flagged with a `fixture_conversion` TODO instead of being silently skipped or guessed at:
-- `before`/`beforeAll` and `after`/`afterAll` (Mocha/Jest's suite-level hooks, run once and shared across every test) — Playwright's `page` fixture is test-scoped and unavailable in `test.beforeAll`/`test.afterAll`, so a shared-driver hook has no clean fixture equivalent.
-- A `beforeEach`/`afterEach` hook that mixes browser-init statements with other custom setup — deleting it would risk dropping the custom setup, so it's left as manual library-mode code with guidance to move the setup into `test.beforeEach(async ({ page }) => ...)`.
-
-**Page Object Model correctness fix**: driver-reference receiver rewriting (`resolveDriverReceiver` in `astHelpers.ts`) now only normalizes a *bare identifier* receiver to `page` — a `this.driver`/`ClassName.driver`/`this.getDriver()` receiver keeps its original text, with just the method name rewritten. Forcing every driver-valued receiver to a bare `page` identifier (the original v1 behavior) silently broke any Page Object class reading `this.driver` from a different scope than the one that assigned it — a `ReferenceError` at runtime with no TODO or warning. This also means a `this.<property> = page;` alias inside a hook is never a candidate for the "pure browser init, delete the hook" path (deleting it would strand every downstream `this.<property>` read) — it's always left in place, routed through the mixed-hook TODO above instead.
-
-Not yet covered: nested `describe` is expected to work (detection is per-node, not scoped to an immediate parent suite) and has a regression test, but hasn't been re-validated against the two real-world corpora above; `it.skip`/`it.only`; multiple `beforeEach` hooks in one suite; an `afterEach` hook that mixes teardown with other cleanup (no reliable signal survives to detect that case, since `convertTeardown` already deletes the teardown call statement itself regardless of what else is in the hook).
+- `tests/unit/`: engine rules, CLI behaviour, and `test_stdout_contract.py`, which holds both engines' real
+  output to the stdout spec.
+- `tests/fixtures/`: input and expected-output pairs.
+- `tests/rf_probe/` (`-m slow`, needs `rfbrowser init`): each mapped keyword runs in SeleniumLibrary and, converted,
+  in Browser library against the same page. The converted step must give the same verdict. Accepted differences
+  are marked `accepted:` in `known_failures.py` and listed in the mapping review.
+- `packages/js/tests/`: vitest, including the same stdout-contract checks.

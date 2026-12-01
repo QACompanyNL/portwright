@@ -13,7 +13,7 @@ Portwright converts Selenium tests to Playwright:
 
 It is a **deterministic** converter: it parses your tests and rewrites them by rule, with no LLM involved, so the
 same input always gives the same output. What it cannot convert faithfully it does not guess at. It leaves a
-`# TODO: [portwright]` comment with guidance, so a converted test never silently does something different from
+`# TODO:` comment with guidance, so a converted test never silently does something different from
 the original.
 
 ## Status
@@ -57,8 +57,12 @@ every other file (data, variables, configs) copied unchanged. Hidden folders, `_
 Then work through what is left:
 
 ```bash
-grep -rn "TODO" tests_playwright/
+grep -rnE "TODO: (\[portwright\]|Manual)" tests_playwright/
 ```
+
+Most of Portwright's comments start with `TODO: [portwright]`. In Robot Framework files, a keyword left open
+starts with `TODO: Manual conversion required` and one marked for review with `TODO: Manually verify`. The pattern
+finds all three and skips the TODOs your suite already had.
 
 Other ways to run it:
 
@@ -67,6 +71,7 @@ portwright convert tests/ converted/                  # choose the output folder
 portwright convert tests/login.robot                   # one file → tests/login_playwright.robot
 portwright convert tests/login.robot out/login.robot --project-root tests/   # one file of a larger suite
 portwright convert tests/ --report reports/migration.md
+portwright convert tests/ --verbose                    # also print per-rule counts on stderr
 ```
 
 For Robot Framework, the suite folder matters: a locator defined in one file (a resource, a variable) and used in
@@ -129,7 +134,8 @@ Some details:
 - **Locators without a strategy** (`username`) match by id *or* name, as SeleniumLibrary does. Assuming an id would
   pass on some pages and fail on others.
 - **Variables are rewritten from their value** (`css:` → `css=`), not from their name.
-- **Headed browser.** `headless=false` is there because SeleniumLibrary opens a visible browser.
+- **Headed browser.** `headless=false` is there because SeleniumLibrary opens a visible browser (a
+  `headlesschrome`/`headlessfirefox` browser becomes `headless=true`).
 
 ### Python
 
@@ -191,6 +197,9 @@ class TestLogin:
 `implicitly_wait` and `quit` are gone (Playwright waits for elements by itself, and the teardown closes the
 browser), and the frame switch is left for you with a pointer to the Playwright way.
 
+The browser launches headless, Playwright's default, although `webdriver.Chrome()` opens a visible window. To watch
+the tests run, change it to `launch(headless=False)`.
+
 ## What converts
 
 **Robot Framework.** 78 SeleniumLibrary keywords convert automatically, each reviewed against SeleniumLibrary's
@@ -236,8 +245,8 @@ reference that survived every rule.
 
 ## Using it with a coding agent
 
-Every run prints `key: value` lines on stdout, one block per file, with each unconverted pattern, its line, the
-original snippet and a suggested fix. A folder run ends with a summary block. The format is specified in
+Every run prints `key: value` lines on stdout, one block per file, with each unconverted pattern, the original
+snippet, a suggested fix and, where known, its line. A folder run ends with a summary block. The format is specified in
 [spec/stdout-contract.md](spec/stdout-contract.md), and the tests hold the engines to it.
 
 A coding agent can run `portwright convert`, read stdout, and resolve the TODOs one by one. A useful habit: commit
@@ -273,6 +282,9 @@ validation than the Python and Robot Framework engines, and it has known gaps th
 - `sendKeys('text', Key.ENTER)` becomes `fill('text', Key.ENTER)` instead of a fill followed by a press.
 - A CommonJS file can end up mixing `require` with an added `import`.
 - `expect` is not imported from `@playwright/test` when the suite used Jest's global `expect`.
+
+- A pattern's `snippet` on stdout can span several lines, which the [stdout contract](spec/stdout-contract.md)
+  does not allow.
 
 Read its output closely. Details are in [docs/architecture.md](docs/architecture.md).
 

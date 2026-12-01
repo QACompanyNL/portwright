@@ -1,18 +1,15 @@
 # portwright stdout contract
 
-This is the formal specification of `portwright convert`'s stdout output.
-It is the interface that makes languages pluggable: any engine (Python,
-Robot Framework, and eventually JS/TS) can be wired into the CLI dispatcher
-and consumed by a coding agent or a script without either side reading
-the other's source, as long as it emits stdout matching this document.
+This specifies what `portwright convert` and `portwright-js convert` print
+on stdout: what was converted, and each pattern left for a person or a
+coding agent to finish. A script or an agent can rely on it without reading
+Portwright's source.
 
-Backed by a golden-output conformance suite in
-`tests/unit/test_stdout_contract.py` — every rule below has a corresponding
-test that runs against both engines' real output, not mocked strings.
-
-**Scope**: this document covers the `convert` command only. `version` and
-`analyze-deps` have their own (currently informal, undocumented) output
-shapes and are not covered here.
+**Scope**: the `convert` command is the only public interface. `version`
+prints a line for people, and no other command is meant for scripts.
+`portwright-js` (the experimental JS/TS package) prints the same
+single-file shapes, with the exceptions listed in
+[JS/TS deviations](#jsts-deviations).
 
 ## Format
 
@@ -38,14 +35,11 @@ unconverted: <int>
 
 - `status`, `input`, `output`, `conversions`, `unconverted` — always
   present, exactly once, in this order, before any `pattern` groups.
-- `input` / `output` — the paths as given/resolved on the command line
-  (not guaranteed absolute; whatever `Path` prints).
+- `input` / `output` — the paths as given or resolved on the command line,
+  not necessarily absolute.
 - `conversions` — the number of Selenium/SeleniumLibrary constructs the
-  engine actually rewrote. **Not** `sum(<raw per-engine stats>.values())`
-  — an engine's internal stats dict may contain non-conversion counters
-  (e.g. RF's `unsupported_keywords` and `waits_before_action`), so each engine computes this value
-  itself (`ConversionResult.conversions` in `pipeline/converter.py`) and
-  the CLI trusts it verbatim rather than deriving it.
+  engine rewrote. Statistics in the migration report that are not
+  conversions (such as RF's `waits_before_action`) are not included.
 - `unconverted` — exactly `len(unconverted_patterns)`; always equals the
   number of `pattern` groups that follow.
 
@@ -78,9 +72,7 @@ snippet: <string>
 - `fix` — present whenever the engine has fix guidance (nearly always in
   practice, but not schema-guaranteed — check truthiness, don't assume
   presence). Distinct from `snippet`: `snippet` is "what we found," `fix`
-  is "what to do about it." The two must never be identical strings (see
-  "Pattern types" — this was a real bug: `unsupported_pattern` used to set
-  both fields to the same value).
+  is "what to do about it." The two are never identical strings.
 - `docs` — present only when the pattern has a documentation link.
   Currently only some Python `unsupported_pattern` entries set this;
   RF never does.
@@ -95,12 +87,10 @@ error: <string>
 
 - Exactly these 3 lines, in this order, and nothing else — no
   `conversions`/`unconverted`/`pattern` lines on an error path.
-- Applies uniformly to **every** failure mode inside `convert`: file not
-  found, unsupported extension, an output folder inside the input folder,
-  and any exception
-  raised during conversion. There is exactly one error shape, produced by
-  the single `_emit_error()` helper in `cli/main.py` — no failure path may
-  bypass it and print nothing to stdout.
+- Applies to **every** failure inside `convert`: file not found,
+  unsupported extension, an output folder inside the input folder, and any
+  exception raised during conversion. There is exactly one error shape, and
+  no failure prints nothing to stdout.
 - `error` — a single-line, human-readable message. Not guaranteed stable
   across versions (don't pattern-match its text; use `status: error` as
   the signal and treat `error` as informational).
@@ -115,6 +105,8 @@ code `2` is a usage error, not a silent failure of the `status: error`
 contract (which always exits `1` and always writes to stdout).
 
 ## Folder
+
+`portwright` only: `portwright-js` converts one file per run.
 
 `portwright convert <folder> [<output folder>]` mirrors the folder into the
 output folder (default `<folder>_playwright`): `.py`, `.robot` and
@@ -170,7 +162,6 @@ unconverted: <int>
 | `rf_strict_mode_risk` | RF | the converted call, verbatim | make the locator unique, or index it explicitly |
 | `rf_element_state_depth` | RF | the converted call, verbatim | use `visible` unless the check is deliberately presence-only |
 | `rf_unnecessary_sleep` | RF | the converted call, verbatim | remove, or replace with an explicit state wait |
-| `rf_redundant_wait` | RF | — | no longer emitted: a visibility wait right before an action on the same element is kept and counted in the report (`waits_before_action`) |
 | `rf_ajax_race` | RF | the converted call, verbatim | add an explicit visibility wait before the read |
 | `rf_option_click` | RF | the converted call, verbatim | drive the parent `<select>` with `Select Options By` |
 | `rf_locator_name_mismatch` | RF | the converted call, verbatim | leave the prefix alone — it is correct; rename the variable if the mismatch bothers you |
@@ -178,25 +169,36 @@ unconverted: <int>
 | `rf_frame_text` | RF | the original `Page Should (Not) Contain` call, verbatim | SeleniumLibrary also searched frames; in a file that selects frames, check the text inside the frame if it is in one |
 | `rf_manual_review` | RF | the original keyword call, verbatim | verify the converted keyword against the page (mapping marked `requires_manual_review`) |
 | `unsupported_pattern` | Python | synthesized short code descriptor (e.g. `switch_to.frame()`) | specific guidance |
-| `selenium_residue` | Python | the flagged pattern's shape/reason string | generic "convert manually" (catch-all) |
+| `selenium_residue` | Python, JS | Python: the flagged pattern's shape or reason; JS: the flagged code | generic "convert manually" (catch-all) |
 | `select_property` | Python | `Select(...).<attr>` | specific guidance |
 | `select_deselect` | Python | `Select(...).<method>(...)` | specific guidance |
 | `webdriverwait_condition` | Python | `EC.<condition>(...)` | specific guidance |
-| `execute_script` | Python | `execute_script(...)` | specific guidance |
+| `execute_script` | Python, JS | `execute_script(...)`; JS: the `executeScript(...)` call | specific guidance |
 | `element_property_receiver` | Python | `<receiver>.<property>` (e.g. `resp.text`) | converted as a Selenium element property (`.text` → `.inner_text()`, `.size`/`.location` → `.bounding_box()`) on a receiver not known to hold an element; restore the original if it is not one |
+| `switch_to` | JS | the `switchTo()` call | frames, windows or alerts: the Playwright way |
+| `cookie_management` | JS | the cookie call | the matching `context` cookie method |
+| `key_constant` | JS | the `Key.*` reference | a `Key.*` with no known Playwright key name: write the key name |
+| `wait_condition` | JS | the `until.*` condition | an element-state condition: use an `expect(locator)` assertion or `page.waitForFunction()` |
+| `select_operation` | JS | the `Select` call | a deselect variant: use `selectOption`, which replaces the whole selection |
+| `select_query` | JS | the `Select` call | option enumeration: read the options with a locator |
+| `action_chain` | JS | the `actions()` chain | `page.mouse` / `page.keyboard`, or `hover()` / `dragTo()` on a locator |
+| `window_handle` | JS | the window-handle call | use `context.pages()` instead of handles |
+| `window_size` | JS | the window-size call | a context `viewport` or `page.setViewportSize()`; no maximize or minimize |
+| `complex_browser_init` | JS | the `Builder()` chain | the chain configures more than the browser: carry the options over by hand |
+| `fixture_conversion` | JS | the hook, verbatim | a `before`/`beforeAll`/`after`/`afterAll` hook, or one that mixes browser setup with other setup, was not moved onto `@playwright/test` fixtures |
 
 Three families exist by design, and a consumer should treat them
 differently:
 - **Specific** (`unsupported_keyword`, `rf_unsupported_argument`, `rf_unsupported_locator`, `unsupported_pattern`,
   `select_property`, `select_deselect`, `webdriverwait_condition`,
-  `execute_script`) — the engine recognizes exactly what construct this
+  `execute_script`, and every JS type except `selenium_residue`) — the engine recognizes exactly what construct this
   is and `fix` names a concrete replacement.
 - **Catch-all** (`selenium_residue`, `rf_selenium_residue`) — the final
   residue-detector pass; the engine only knows "this still looks like
   Selenium," not what it should become. `fix` is generic: read the flagged
   code closely, since there is no known recipe.
 - **Advisory** (`rf_strict_mode_risk`, `rf_element_state_depth`,
-  `rf_unnecessary_sleep`, `rf_redundant_wait`, `rf_ajax_race`,
+  `rf_unnecessary_sleep`, `rf_ajax_race`,
   `rf_option_click`, `rf_locator_name_mismatch`, `rf_iframe_scope`,
   `rf_frame_text`, `rf_manual_review`, `element_property_receiver`) — the code
   converted successfully and is valid, but
@@ -216,10 +218,27 @@ respected — consumers must not hard-code an exhaustive list and must
 treat an unrecognized `pattern_type` as "needs manual review," the same
 as any other pattern.
 
-## Non-goals (v1)
+## JS/TS deviations
+
+`portwright-js` does not yet meet this contract in two places:
+
+- A `snippet` can span several lines (the flagged code as written, such as a
+  whole hook for `fixture_conversion`). A consumer that reads line by line
+  sees the extra lines as lines without a `": "`.
+- A usage error (such as `portwright-js convert` with no file) exits `1`, not
+  `2`. As for `portwright`, stdout is empty.
+
+## Non-goals
 
 - No JSON output mode. If one is added later, it's a new, separate
   contract (e.g. `--format json`), not a replacement for this one.
 - No schema/version negotiation — this document has no version field yet.
   If the shape changes in a backward-incompatible way, that will need one.
-- `version` and `analyze-deps` commands are out of scope (see Scope).
+- Commands other than `convert` are out of scope (see Scope).
+
+## Conformance
+
+`tests/unit/test_stdout_contract.py` runs the real `portwright` CLI on both
+engines and checks every rule above; `packages/js/tests/stdoutContract.test.ts`
+does the same for `portwright-js`. A change to this contract updates that suite in the
+same change.
