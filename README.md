@@ -32,10 +32,13 @@ tests before you rely on them.
 Requires Python 3.11 or later.
 
 ```bash
-pip install git+https://github.com/QACompanyNL/portwright.git
+pip install portwright
 # or, without touching your environment:
-uv tool install git+https://github.com/QACompanyNL/portwright.git
+uv tool install portwright
 ```
+
+For changes not yet released, install from `main`:
+`pip install git+https://github.com/QACompanyNL/portwright.git`.
 
 To run the converted tests you need the target framework, not Portwright:
 
