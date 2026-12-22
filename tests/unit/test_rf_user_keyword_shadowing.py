@@ -108,3 +108,34 @@ def test_without_a_user_keyword_nothing_changes() -> None:
     assert "Fill Text    id=user    demo" in out
     assert "Fill Text    id=pw    secret" in out
     assert t.get_unsupported_keywords() == []
+
+
+class _NewApi:
+    """RF 7.3 and later: ``matches()`` returns a bool."""
+
+    def __init__(self, result: bool) -> None:
+        self.result = result
+
+    def matches(self, name: str) -> bool:
+        return self.result
+
+
+class _OldApi:
+    """RF 7.0 to 7.2: only ``match()``, which returns a match object or None."""
+
+    def __init__(self, result: object | None) -> None:
+        self.result = result
+
+    def match(self, name: str) -> object | None:
+        return self.result
+
+
+def test_embedded_matching_works_on_the_old_and_new_rf_api() -> None:
+    # On RF < 7.3 calling matches() crashed every conversion of a suite with an
+    # embedded-argument keyword; CI only ran the newest RF, so nothing caught it
+    from portwright.rf_engine.user_keywords import embedded_matches
+
+    assert embedded_matches(_NewApi(True), "Select Team Ajax")
+    assert not embedded_matches(_NewApi(False), "Select Team Ajax")
+    assert embedded_matches(_OldApi(object()), "Select Team Ajax")
+    assert not embedded_matches(_OldApi(None), "Select Team Ajax")

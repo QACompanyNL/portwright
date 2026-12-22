@@ -68,7 +68,16 @@ class UserKeywords:
             return False
         if _norm(call) in self.plain:
             return True
-        return any(e.matches(call.strip()) for e in self.embedded)
+        return any(embedded_matches(e, call.strip()) for e in self.embedded)
+
+
+def embedded_matches(embedded: Any, name: str) -> bool:
+    """Whether a call name matches a keyword with embedded arguments, on every
+    supported Robot Framework: ``EmbeddedArguments.matches()`` is new in RF 7.3;
+    before it, ``match()`` returns a match object or None."""
+    if hasattr(embedded, "matches"):
+        return bool(embedded.matches(name))
+    return embedded.match(name) is not None
 
 
 def collect_user_keywords_for_source(

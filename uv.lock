@@ -822,7 +822,7 @@ rf-browser = [
 requires-dist = [
     { name = "libcst", specifier = ">=1.0.0" },
     { name = "rich", specifier = ">=13.0.0" },
-    { name = "robotframework", specifier = ">=6.0.0" },
+    { name = "robotframework", specifier = ">=7.0" },
     { name = "typer", specifier = ">=0.9.0" },
 ]
 
