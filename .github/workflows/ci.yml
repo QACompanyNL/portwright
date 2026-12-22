@@ -46,6 +46,23 @@ jobs:
       - name: Test (skip browser-execution tests)
         run: uv run --python ${{ matrix.python }} pytest -q -m "not slow"
 
+  rf-minimum:
+    # pyproject.toml promises robotframework>=7.0, but uv.lock installs the newest:
+    # run the unit tests on the oldest supported RF so that promise is tested
+    name: rf-minimum (7.0)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Install dependencies (uv.lock must be up to date)
+        run: uv sync --locked
+
+      - name: Test on Robot Framework 7.0 (skip browser-execution tests)
+        run: uv run --with robotframework==7.0.1 pytest -q -m "not slow" --no-cov
+
   rf-paired:
     # Runs each case in SeleniumLibrary and, converted, in Browser library:
     # oldest and newest supported Python

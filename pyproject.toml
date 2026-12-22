@@ -33,7 +33,8 @@ dependencies = [
   "typer>=0.9.0",
   "libcst>=1.0.0",
   "rich>=13.0.0",
-  "robotframework>=6.0.0",
+  # 7.0: older versions lack APIs the RF engine uses; CI runs the unit tests on 7.0
+  "robotframework>=7.0",
 ]
 
 [project.urls]
